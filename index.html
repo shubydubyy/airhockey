@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <title>Air Hockey vs IA - Hanami Studio</title>
+    <style>
+        @keyframes bgAnimation {
+            0% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+            100% { background-position: 0% 50%; }
+        }
+        body {
+            margin: 0;
+            background: linear-gradient(-45deg, #0d0d0d, #1a0b1c, #0b1522, #111111);
+            background-size: 400% 400%;
+            animation: bgAnimation 15s ease infinite;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            color: #fff;
+            font-family: sans-serif;
+        }
+        h2 {
+            margin: 0 0 10px 0;
+            color: #ffb6c1;
+            font-size: 1.2rem;
+            letter-spacing: 2px;
+            text-shadow: 0 0 10px rgba(255, 182, 193, 0.5);
+        }
+        canvas {
+            background: rgba(17, 17, 17, 0.85);
+            backdrop-filter: blur(5px);
+            box-shadow: 0 0 35px rgba(255, 182, 193, 0.25);
+            border: 4px solid #333;
+            border-radius: 10px;
+        }
+        .info {
+            margin-top: 10px;
+            font-size: 0.9rem;
+            color: #aaa;
+        }
+    </style>
+</head>
+<body>
+    <h2>HANAMI AIR HOCKEY (VS IA)</h2>
+    <canvas id="airhockey" width="800" height="600"></canvas>
+    <div class="info">Contrôle ta raquette rose avec ta souris</div>
+
+    <script>
+        const canvas = document.getElementById("airhockey");
+        const ctx = canvas.getContext("2d");
+
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        function playSound(frequency, type, duration, volume = 0.015) {
+            if (audioCtx.state === 'suspended') { audioCtx.resume(); }
+            let osc = audioCtx.createOscillator();
+            let gain = audioCtx.createGain();
+            osc.type = type;
+            osc.frequency.value = frequency;
+            gain.gain.setValueAtTime(volume, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.00001, audioCtx.currentTime + duration);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + duration);
+        }
+
+        function playGoalSound() {
+            if (audioCtx.state === 'suspended') { audioCtx.resume(); }
+            // Petit accord de triade ascendant doux (Do - Mi - Sol)
+            setTimeout(() => playSound(261.63, 'sine', 0.3, 0.02), 0);
+            setTimeout(() => playSound(329.63, 'sine', 0.3, 0.02), 100);
+            setTimeout(() => playSound(392.00, 'sine', 0.5, 0.025), 200);
+        }
+
+        const puck = {
+            x: canvas.width / 2,
+            y: canvas.height / 2,
+            radius: 12,
+            speedX: 0,
+            speedY: 0,
+            maxSpeed: 12,
+            friction: 0.99
+        };
+
+        const mallets = [
+            { x: 100, y: canvas.height / 2, radius: 25, color: "#ffb6c1", score: 0 },
+            { x: canvas.width - 100, y: canvas.height / 2, radius: 25, color: "#87ceeb", score: 0 }
+        ];
+
+        canvas.addEventListener('mousemove', (e) => {
+            let rect = canvas.getBoundingClientRect();
+            mallets[0].x = e.clientX - rect.left;
+            mallets[0].y = e.clientY - rect.top;
+
+            if (mallets[0].x > canvas.width / 2 - 30) mallets[0].x = canvas.width / 2 - 30;
+            if (mallets[0].x < mallets[0].radius) mallets[0].x = mallets[0].radius;
+            if (mallets[0].y < mallets[0].radius) mallets[0].y = mallets[0].radius;
+            if (mallets[0].y > canvas.height - mallets[0].radius) mallets[0].y = mallets[0].radius;
+        });
+
+        function resetPuck(scorer) {
+            puck.x = canvas.width / 2;
+            puck.y = canvas.height / 2;
+            puck.speedX = 0;
+            puck.speedY = 0;
+            playGoalSound();
+
+            setTimeout(() => {
+                let dir = scorer === 0 ? -1 : 1;
+                puck.speedX = dir * 5;
+                puck.speedY = (Math.random() - 0.5) * 4;
+            }, 1200);
+        }
+
+        function updateAI() {
+            let targetX = puck.x > canvas.width / 2 ? puck.x : canvas.width - 150;
+            let targetY = puck.y;
+
+            mallets[1].x += (targetX - mallets[1].x) * 0.08;
+            mallets[1].y += (targetY - mallets[1].y) * 0.08;
+
+            if (mallets[1].x < canvas.width / 2 + 30) mallets[1].x = canvas.width / 2 + 30;
+            if (mallets[1].x > canvas.width - mallets[1].radius) mallets[1].x = canvas.width - mallets[1].radius;
+            if (mallets[1].y < mallets[1].radius) mallets[1].y = mallets[1].radius;
+            if (mallets[1].y > canvas.height - mallets[1].radius) mallets[1].y = canvas.height - mallets[1].radius;
+        }
+
+        function update() {
+            updateAI();
+
+            puck.x += puck.speedX;
+            puck.y += puck.speedY;
+            puck.speedX *= puck.friction;
+            puck.speedY *= puck.friction;
+
+            if (Math.abs(puck.speedX) < 0.3) puck.speedX = 0;
+            if (Math.abs(puck.speedY) < 0.3) puck.speedY = 0;
+
+            let inCorner = (puck.x < 100 || puck.x > canvas.width - 100) && (puck.y < 120 || puck.y > canvas.height - 120);
+            let currentSpeed = Math.sqrt(puck.speedX**2 + puck.speedY**2);
+            if (inCorner && currentSpeed < 4) {
+                puck.x = canvas.width / 2;
+                puck.y = canvas.height / 2;
+                puck.speedX = (Math.random() > 0.5 ? 1 : -1) * 6;
+                puck.speedY = (Math.random() - 0.5) * 4;
+                playSound(520, 'sine', 0.1, 0.02);
+            }
+
+            if (puck.y - puck.radius < 0) { 
+                puck.y = puck.radius + 2; 
+                puck.speedY = Math.abs(puck.speedY) + 1.5; 
+                playSound(330, 'sine', 0.06, 0.012); 
+            }
+            if (puck.y + puck.radius > canvas.height) { 
+                puck.y = canvas.height - puck.radius - 2; 
+                puck.speedY = -(Math.abs(puck.speedY) + 1.5); 
+                playSound(330, 'sine', 0.06, 0.012); 
+            }
+
+            let goalHeight = 140;
+            let goalTop = (canvas.height - goalHeight) / 2;
+            let goalBottom = goalTop + goalHeight;
+
+            if (puck.x - puck.radius < 0) {
+                if (puck.y > goalTop && puck.y < goalBottom) {
+                    mallets[1].score++;
+                    resetPuck(0);
+                } else {
+                    puck.x = puck.radius + 2;
+                    puck.speedX = Math.abs(puck.speedX) + 1.5;
+                    playSound(392, 'sine', 0.08, 0.015);
+                }
+            }
+            if (puck.x + puck.radius > canvas.width) {
+                if (puck.y > goalTop && puck.y < goalBottom) {
+                    mallets[0].score++;
+                    resetPuck(1);
+                } else {
+                    puck.x = canvas.width - puck.radius - 2;
+                    puck.speedX = -(Math.abs(puck.speedX) + 1.5);
+                    playSound(392, 'sine', 0.08, 0.015);
+                }
+            }
+
+            mallets.forEach(m => {
+                let dx = puck.x - m.x;
+                let dy = puck.y - m.y;
+                let dist = Math.sqrt(dx * dx + dy * dy);
+                if (dist < puck.radius + m.radius) {
+                    let angle = Math.atan2(dy, dx);
+                    let hitSpeed = Math.min(Math.sqrt(puck.speedX**2 + puck.speedY**2) + 4, puck.maxSpeed);
+                    if (hitSpeed < 4) hitSpeed = 4;
+                    puck.speedX = Math.cos(angle) * hitSpeed;
+                    puck.speedY = Math.sin(angle) * hitSpeed;
+                    
+                    puck.x = m.x + (m.radius + puck.radius) * Math.cos(angle);
+                    puck.y = m.y + (m.radius + puck.radius) * Math.sin(angle);
+                    
+                    let pitch = 440 + hitSpeed * 15;
+                    playSound(pitch, 'sine', 0.08, 0.018);
+                }
+            });
+        }
+
+        function render() {
+            ctx.fillStyle = "rgba(17, 17, 17, 0.9)";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.strokeStyle = "#252525";
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.arc(canvas.width / 2, canvas.height / 2, 80, 0, Math.PI * 2);
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(canvas.width / 2, 0);
+            ctx.lineTo(canvas.width / 2, canvas.height);
+            ctx.stroke();
+
+            let goalHeight = 140;
+            let goalTop = (canvas.height - goalHeight) / 2;
+            ctx.strokeStyle = "#ffb6c1";
+            ctx.beginPath();
+            ctx.moveTo(0, goalTop); ctx.lineTo(0, goalTop + goalHeight);
+            ctx.stroke();
+            ctx.strokeStyle = "#87ceeb";
+            ctx.beginPath();
+            ctx.moveTo(canvas.width, goalTop); ctx.lineTo(canvas.width, goalTop + goalHeight);
+            ctx.stroke();
+
+            ctx.fillStyle = "#ffb6c1";
+            ctx.font = "50px sans-serif";
+            ctx.fillText(mallets[0].score, canvas.width / 4, 70);
+            ctx.fillStyle = "#87ceeb";
+            ctx.fillText(mallets[1].score, 3 * canvas.width / 4, 70);
+
+            mallets.forEach(m => {
+                ctx.fillStyle = m.color;
+                ctx.beginPath();
+                ctx.arc(m.x, m.y, m.radius, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            ctx.fillStyle = "#fff";
+            ctx.beginPath();
+            ctx.arc(puck.x, puck.y, puck.radius, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        function loop() {
+            update();
+            render();
+            requestAnimationFrame(loop);
+        }
+
+        window.addEventListener('click', () => {
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        }, { once: true });
+
+        setTimeout(() => { puck.speedX = 5; }, 1000);
+
+        loop();
+    </script>
+</body>
+</html>
